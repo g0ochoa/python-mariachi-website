@@ -187,7 +187,8 @@ def _make_file_dict(display_name, relative_path, folder_name):
     # URL-encode each path segment, preserving slashes
     folder_encoded   = quote(folder_name)
     relative_encoded = '/'.join(quote(part) for part in relative_path.split('/'))
-    url = f'https://mariachiesencia.com/scores/{folder_encoded}/{relative_encoded}'
+    # Relative URL: nginx serves /scores/ on whichever domain fronts the app
+    url = f'/scores/{folder_encoded}/{relative_encoded}'
 
     if ext == '.pdf':
         kind, icon, color = 'pdf',   'bi-file-earmark-music-fill', 'text-danger'

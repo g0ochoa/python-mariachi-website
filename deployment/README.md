@@ -25,9 +25,11 @@ There is no separate production pipeline — `main` is the live site.
   loads env from the project's `.env` on the server.
 - **nginx** (`/etc/nginx/sites-enabled/`): two sites proxy to the same gunicorn:
   - `mariachitodoterreno.com` — the customer-facing site.
-  - `mariachiesencia.com` — same Django app, plus `/scores/` (static score
-    files at `/var/www/mariachi-esencia/scores/`, autoindex, used by the
-    portal's scores library) and a legacy PHP API.
+  - `mariachiesencia.com` — **retired domain** (no longer in DNS). Its site
+    file held `/scores/` (static score files, autoindex, used by the portal's
+    scores library) and a legacy PHP API. The portal now links scores as
+    relative `/scores/…`, so that `location /scores/` block must exist in the
+    `mariachitodoterreno.com` site.
   - Both serve `/django-static/` from `/var/www/mariachi-django-static/` and
     `/site-media/` from the project's `media/` directory. TLS via Let's Encrypt.
 - **Database**: PostgreSQL on the same box (Django auto-selects Postgres when

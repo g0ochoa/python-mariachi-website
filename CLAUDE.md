@@ -24,7 +24,7 @@ There is no linter/formatter configured — match existing style (aligned `=` in
 
 ### Deployment
 
-Push to `main` → GitHub Actions (`.github/workflows/deploy-staging.yml`) rsyncs to the VPS behind **mariachiesencia.com** (nginx → gunicorn), installs deps, migrates, runs collectstatic to `/var/www/mariachi-django-static/`, and restarts the `mariachi-django` systemd service. There is no separate production pipeline — main IS the live site. The scores files served by the portal live on the same box (`/var/www/mariachiesencia/scores/`).
+Push to `main` → GitHub Actions (`.github/workflows/deploy-staging.yml`) rsyncs to the VPS behind **mariachitodoterreno.com** (nginx → gunicorn), installs deps, migrates, runs collectstatic to `/var/www/mariachi-django-static/`, and restarts the `mariachi-django` systemd service. There is no separate production pipeline — main IS the live site. The scores files served by the portal live on the same box (`/var/www/mariachiesencia/scores/`).
 
 ⚠️ **Static-file cache busting:** nginx serves `/django-static/` with `Cache-Control: immutable` for 30 days. Whenever `static/css/style.css` or `static/js/main.js` changes, **bump the `?v=` date in `templates/base.html`** or every returning visitor keeps the stale file for up to a month (this has bitten before — a homepage restyle rendered half-broken for visitors with the old CSS cached).
 
@@ -66,7 +66,7 @@ rather than writing nginx config from scratch.
 | Domain | Nameservers | Points at |
 |---|---|---|
 | mariachitodoterreno.com | Dynu (`ns1-6.dynu.com`) | 72.204.116.227 (this box) |
-| mariachiesencia.com | Dynu | 72.204.116.227 (this box) |
+| mariachiesencia.com | **retired** — removed from Dynu, resolves to `parked.dynu.com` | nothing; do not use |
 | ochoaevents.com | Google Cloud DNS (legacy) | 72.204.116.227 (this box) |
 | camilaevents.com | Squarespace | Squarespace hosting |
 | gerrysarcade.com | Google Cloud DNS (legacy) | Render (216.24.57.1) |
@@ -77,7 +77,7 @@ while keeping Google's DNS infrastructure. **Manage them at
 `account.squarespace.com/domains`**, not the GCP console. This wastes time every time it
 comes up.
 
-Two domains front the same app: **mariachitodoterreno.com** (customer-facing) and **mariachiesencia.com** (also hosts the scores files + a legacy PHP API). The SSH host/user/project-path are **not in the repo** (it's public): they're GitHub Actions variables `STAGING_HOST` / `STAGING_USER` / `STAGING_PROJECT_PATH` plus the `STAGING_SSH_KEY` secret (`gh variable list` to view). Full pipeline + server layout: `deployment/README.md`.
+**mariachitodoterreno.com** is the only live domain. **mariachiesencia.com is retired** (no longer in DNS) — the name survives only in server paths like `/var/www/mariachiesencia/scores/` and the old nginx site file; never build URLs or SSH targets from it. The SSH host/user/project-path are **not in the repo** (it's public): they're GitHub Actions variables `STAGING_HOST` / `STAGING_USER` / `STAGING_PROJECT_PATH` plus the `STAGING_SSH_KEY` secret (`gh variable list` to view). Full pipeline + server layout: `deployment/README.md`.
 
 ## Architecture
 
@@ -119,7 +119,7 @@ All datetimes normalize to `America/Chicago` (`BAND_TZ`).
 
 ### Scores library
 
-`Song` rows point at folders under `/var/www/mariachiesencia/scores/` (`SCORES_BASE_PATH`) — files are scanned from disk at request time (`_scan_song_folder`) and served from `mariachiesencia.com/scores/…`, not stored in Django media. On a dev machine that path doesn't exist, so song detail pages simply show no files.
+`Song` rows point at folders under `/var/www/mariachiesencia/scores/` (`SCORES_BASE_PATH`) — files are scanned from disk at request time (`_scan_song_folder`) and served by nginx at the relative URL `/scores/…` (needs a `location /scores/` block in the mariachitodoterreno.com nginx site), not stored in Django media. On a dev machine that path doesn't exist, so song detail pages simply show no files.
 
 ### Financial dashboards
 

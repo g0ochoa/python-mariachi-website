@@ -646,11 +646,14 @@ def event_detail(request, event_id):
                 role__in=['musician', 'lead', 'admin'],
                 is_test_account=False,
             ).filter(
-                # active_from: not set, or on/before the event date
-                Q(active_from__isnull=True) | Q(active_from__lte=event.date)
-            ).filter(
-                # active_until: not set, or on/after the event date
-                Q(active_until__isnull=True) | Q(active_until__gte=event.date)
+                (
+                    # active_from: not set, or on/before the event date
+                    (Q(active_from__isnull=True) | Q(active_from__lte=event.date))
+                    # active_until: not set, or on/after the event date
+                    & (Q(active_until__isnull=True) | Q(active_until__gte=event.date))
+                )
+                # anyone already paid on this event always stays on its table
+                | Q(id__in=list(pay_map.keys()))
             ).order_by('first_name', 'username')
         )
         # Attach existing pay data directly to each musician for easy template access
@@ -1244,6 +1247,27 @@ def guest_musician_create(request, event_id):
     from django.utils.text import slugify
     User = get_user_model()
 
+    # A returning guest (same first + last name) gets a new stint on their
+    # existing record instead of a second copy, so all their pay stays in one
+    # column. Earlier paid gigs keep them via the "paid stays" rule.
+    returning = User.objects.filter(
+        is_guest=True, is_test_account=False,
+        first_name__iexact=first_name, last_name__iexact=last_name,
+    ).order_by('id').first()
+    if returning:
+        returning.active_from  = event.date
+        returning.active_until = None
+        returning.is_active    = True
+        fields = ['active_from', 'active_until', 'is_active']
+        if instrument:
+            returning.instrument = instrument
+            fields.append('instrument')
+        if rate is not None:
+            returning.default_hourly_rate = rate
+            fields.append('default_hourly_rate')
+        returning.save(update_fields=fields)
+        return redirect('portal_event_detail', event_id=event_id)
+
     base_username = slugify(f'guest-{first_name}-{last_name}'.rstrip('-')) or 'guest'
     username = base_username
     suffix = 2
@@ -1270,9 +1294,12 @@ def guest_musician_create(request, event_id):
 @login_required
 @require_POST
 def guest_musician_deactivate(request, event_id, musician_id):
-    """End a guest musician's stint: active_until = this event's date.
-    They remain on this event's pay table (and keep all pay history) but stop
-    appearing on later events."""
+    """End a guest musician's stint from this event's pay table.
+
+    If they were paid on this event, it was their last gig: active_until =
+    this event's date, so they stay here and drop off later events.
+    Otherwise they didn't play it: active_until = the day before, so they
+    drop off this event too. Pay history is never touched."""
     _require_portal(request)
     if not _is_finance_user(request.user):
         raise PermissionDenied
@@ -1283,7 +1310,9 @@ def guest_musician_deactivate(request, event_id, musician_id):
     User = get_user_model()
     guest = get_object_or_404(User, id=musician_id, is_guest=True)
 
-    guest.active_until = event.date
+    played_here = MusicianPay.objects.filter(
+        event=event, musician=guest, amount__gt=0).exists()
+    guest.active_until = event.date if played_here else event.date - timedelta(days=1)
     guest.save(update_fields=['active_until'])
 
     return redirect('portal_event_detail', event_id=event_id)

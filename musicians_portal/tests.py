@@ -56,21 +56,65 @@ class GuestMusicianTests(TestCase):
         later = self.client.get(reverse('portal_event_detail', args=[self.later_event.id]))
         self.assertIn(guest, later.context['all_musicians'])
 
+        # Paid on the original event -> it was the last gig; stays there only
+        MusicianPay.objects.create(event=self.event, musician=guest, amount=Decimal('90'))
         self.client.post(reverse('portal_guest_deactivate', args=[self.event.id, guest.id]))
         guest.refresh_from_db()
         self.assertEqual(guest.active_until, self.event.date)
 
         later = self.client.get(reverse('portal_event_detail', args=[self.later_event.id]))
         self.assertNotIn(guest, later.context['all_musicians'])
-        # Still on the original event (window includes its date)
         original = self.client.get(reverse('portal_event_detail', args=[self.event.id]))
         self.assertIn(guest, original.context['all_musicians'])
 
-    def test_username_collision_gets_suffix(self):
+    def test_end_stint_on_unpaid_event_removes_guest_from_it(self):
         self._add_guest()
+        guest = User.objects.get(is_guest=True)
+        # Played the first event, then stint ended from the later one (no pay)
+        MusicianPay.objects.create(event=self.event, musician=guest, amount=Decimal('90'))
+        self.client.post(reverse('portal_guest_deactivate', args=[self.later_event.id, guest.id]))
+        guest.refresh_from_db()
+        self.assertEqual(guest.active_until, self.later_event.date - timedelta(days=1))
+
+        later = self.client.get(reverse('portal_event_detail', args=[self.later_event.id]))
+        self.assertNotIn(guest, later.context['all_musicians'])
+        original = self.client.get(reverse('portal_event_detail', args=[self.event.id]))
+        self.assertIn(guest, original.context['all_musicians'])
+
+    def test_paid_musician_stays_on_event_outside_active_window(self):
         self._add_guest()
-        usernames = set(User.objects.filter(is_guest=True).values_list('username', flat=True))
-        self.assertEqual(usernames, {'guest-ramiro-sub', 'guest-ramiro-sub-2'})
+        guest = User.objects.get(is_guest=True)
+        MusicianPay.objects.create(event=self.later_event, musician=guest, amount=Decimal('50'))
+        guest.active_until = self.event.date
+        guest.save()
+        later = self.client.get(reverse('portal_event_detail', args=[self.later_event.id]))
+        self.assertIn(guest, later.context['all_musicians'])
+
+    def test_returning_guest_reuses_record(self):
+        self._add_guest()
+        guest = User.objects.get(is_guest=True)
+        MusicianPay.objects.create(event=self.event, musician=guest, amount=Decimal('90'))
+        self.client.post(reverse('portal_guest_deactivate', args=[self.event.id, guest.id]))
+        # Comes back weeks later, typed with different case and a new instrument
+        self.client.post(reverse('portal_guest_create', args=[self.later_event.id]),
+                         {'first_name': 'ramiro', 'last_name': 'SUB', 'instrument': 'Violin'})
+        self.assertEqual(User.objects.filter(is_guest=True).count(), 1)
+        guest.refresh_from_db()
+        self.assertEqual(guest.active_from, self.later_event.date)
+        self.assertIsNone(guest.active_until)
+        self.assertEqual(guest.instrument, 'Violin')
+        self.assertEqual(guest.default_hourly_rate, Decimal('90'))
+        # Still on the earlier paid gig, and on the new one
+        for ev in (self.event, self.later_event):
+            page = self.client.get(reverse('portal_event_detail', args=[ev.id]))
+            self.assertIn(guest, page.context['all_musicians'])
+
+    def test_same_name_as_member_still_creates_guest(self):
+        User.objects.create_user(username='rs', password='pw', role='musician',
+                                 first_name='Ramiro', last_name='Sub')
+        self._add_guest()
+        self.assertEqual(User.objects.filter(is_guest=True).count(), 1)
+        self.assertEqual(User.objects.filter(first_name='Ramiro').count(), 2)
 
     def test_guest_pay_flows_through_bulk_save(self):
         self._add_guest()

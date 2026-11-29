@@ -308,12 +308,12 @@
                 {% endif %}
                 {% if m.is_guest %}
                   <span class="badge bg-info text-dark ms-1" style="font-size:0.65rem;">guest</span>
-                  {% if not m.active_until %}
+                  {% if not m.pay_amount %}
                   <button type="submit" form="guest-deact-{{ m.id }}"
                           class="btn btn-link btn-sm text-danger p-0 ms-1 align-baseline"
                           style="font-size:0.7rem;"
-                          title="End this guest's stint after this event"
-                          onclick="return confirm('End {{ m.get_full_name|default:m.username }}\'s stint? They will stop appearing on events after {{ event.date }}.');">
+                          title="End this guest's stint"
+                          onclick="return confirm('End {{ m.get_full_name|default:m.username }}\'s stint? If they have pay on this event they stay on it; otherwise they disappear from this event and all later ones.');">
                     end stint
                   </button>
                   {% endif %}
@@ -360,7 +360,7 @@
       {# Guest deactivate forms — outside the bulk-pay form (forms cannot nest); #}
       {# the row buttons reference these via the HTML5 form attribute.          #}
       {% for m in all_musicians %}
-        {% if m.is_guest and not m.active_until %}
+        {% if m.is_guest and not m.pay_amount %}
         <form id="guest-deact-{{ m.id }}" method="post"
               action="{% url 'portal_guest_deactivate' event.id m.id %}">
           {% csrf_token %}

@@ -14,6 +14,7 @@ BAND_TZ = ZoneInfo('America/Chicago')
 
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
@@ -86,7 +87,12 @@ def _do_ical_sync():
             if dtend_val.tzinfo is not None:
                 dtend_val = dtend_val.astimezone(BAND_TZ)
             end_time = dtend_val.time()
-            event_end_date = None  # single-day timed event
+            # A timed event that runs past midnight is only "multi-day" when it
+            # is long — a 7 PM–1 AM gig is still a one-day gig, but an 8 AM
+            # Dec 3 → 8 AM Dec 10 pager shift must keep its last day.
+            last_day = dtend_val.date()
+            long_span = isinstance(dtstart_val, datetime) and (dtend_val - dtstart_val) > timedelta(hours=12)
+            event_end_date = last_day if (last_day > event_date and long_span) else None
         else:
             end_time = None
             # iCal all-day DTEND is exclusive — subtract 1 day for the actual last day
@@ -97,6 +103,14 @@ def _do_ical_sync():
         description = str(component.get('DESCRIPTION', '') or '').strip()
 
         seen_uids.add(uid)
+
+        # Events created in the portal used to store the Calendar API event id
+        # ("abc123") while the iCal feed reports the iCal UID ("abc123@google.com").
+        # Without this, the sync never matched them: it created a duplicate
+        # (typed 'gig', single-day) and deleted the original as "stale".
+        # Upgrade those legacy rows to the UID so they match from now on.
+        if uid.endswith('@google.com') and not Event.objects.filter(google_event_id=uid).exists():
+            Event.objects.filter(google_event_id=uid[:-len('@google.com')]).update(google_event_id=uid)
 
         defaults = {
             'title':      summary[:200],
@@ -370,6 +384,81 @@ def _carryover_label(months, year):
     return 'prior months'
 
 
+def _event_hours(ev):
+    """Billable hours for an event: billed_hours if set, else the start→end
+    span (past midnight wraps to the next day). None when it can't be told."""
+    if ev.billed_hours:
+        return float(ev.billed_hours)
+    if ev.start_time and ev.end_time:
+        start = datetime.combine(date.today(), ev.start_time)
+        end   = datetime.combine(date.today(), ev.end_time)
+        if end <= start:
+            end += timedelta(days=1)
+        return round((end - start).total_seconds() / 3600, 2)
+    return None
+
+
+def _band_potential(ev, hours):
+    """What a gig should bring the band: total_charged, else rate × hours."""
+    if ev.total_charged is not None:
+        return float(ev.total_charged)
+    if ev.rate_per_hour and hours:
+        return float(ev.rate_per_hour) * hours
+    return None
+
+
+def _estimate_upcoming(user, year, month, today, now_time, is_finance):
+    """Estimate what this month's not-yet-played, unpaid gigs are worth, for
+    gigs that have no saved pay yet — the same math as Auto-Calculate on the
+    event page: musicians get their hourly rate × hours; admins/leads split
+    what's left of the band's take after the musicians.
+    Returns (my_estimate, band_estimate)."""
+    User = get_user_model()
+    gigs = [
+        ev for ev in Event.objects.filter(
+            date__year=year, date__month=month, event_type='gig', is_paid=False,
+        )
+        if not _event_has_played(ev, today, now_time)
+    ]
+    if not gigs:
+        return 0, 0
+
+    has_my_pay = set(MusicianPay.objects.filter(
+        musician=user, event__in=gigs).values_list('event_id', flat=True))
+    has_band_pay = set(MusicianPay.objects.filter(
+        event__in=gigs).values_list('event_id', flat=True))
+    i_cant_make = set(EventAttendance.objects.filter(
+        user=user, event__in=gigs, status='unavailable').values_list('event_id', flat=True))
+    roster = list(User.objects.filter(
+        role__in=['musician', 'lead', 'admin'], is_test_account=False))
+
+    def on_roster(m, d):
+        return ((m.active_from is None or m.active_from <= d)
+                and (m.active_until is None or m.active_until >= d))
+
+    my_est = band_est = 0.0
+    for ev in gigs:
+        hours = _event_hours(ev)
+        band  = _band_potential(ev, hours)
+        if is_finance and band and ev.total_charged is None:
+            # total_charged gigs already count in the band's "upcoming" sum
+            band_est += band
+
+        if ev.id in has_my_pay or ev.id in i_cant_make or not on_roster(user, ev.date):
+            continue
+        if user.role in ('admin', 'lead') and band is not None and ev.id not in has_band_pay:
+            players = [m for m in roster if on_roster(m, ev.date)]
+            leads   = [m for m in players if m.role in ('admin', 'lead')]
+            fixed   = sum(float(m.default_hourly_rate) * hours
+                          for m in players
+                          if m.role == 'musician' and m.default_hourly_rate and hours)
+            if leads:
+                my_est += max(band - fixed, 0) / len(leads)
+        elif user.default_hourly_rate and hours:
+            my_est += float(user.default_hourly_rate) * hours
+    return round(my_est, 2), round(band_est, 2)
+
+
 def _month_financial_stats(user, year, month, today):
     """Compute monthly and YTD financial stats.
     Admin/lead get personal + business totals.
@@ -425,11 +514,17 @@ def _month_financial_stats(user, year, month, today):
             musician=user, event__date=today, is_paid=False,
         ).aggregate(t=Sum('amount'))['t'] or 0
 
+    # Gigs with no pay saved yet still count — estimated (see _estimate_upcoming)
+    my_upcoming_est, biz_upcoming_est = _estimate_upcoming(
+        user, year, month, today, now_time, is_finance)
+    my_upcoming = float(my_upcoming) + my_upcoming_est
+
     result = {
         'is_finance':  is_finance,
         'my_earned':   my_earned,
         'my_owed':     my_owed,
         'my_upcoming': my_upcoming,
+        'my_upcoming_est': my_upcoming_est,
         'my_ytd':      my_ytd,
         'my_owed_carryover':       my_owed_carryover,
         'my_owed_carryover_label': _carryover_label(my_carry_months, year),
@@ -473,7 +568,8 @@ def _month_financial_stats(user, year, month, today):
 
         result['biz_earned']   = biz_earned
         result['biz_owed']     = biz_owed
-        result['biz_upcoming'] = biz_upcoming
+        result['biz_upcoming'] = float(biz_upcoming) + biz_upcoming_est
+        result['biz_upcoming_est'] = biz_upcoming_est
         result['biz_ytd']      = biz_ytd
         result['biz_owed_carryover']       = biz_owed_carryover
         result['biz_owed_carryover_label'] = _carryover_label(biz_carry_months, year)
@@ -661,15 +757,7 @@ def event_detail(request, event_id):
             pm = pay_map.get(m.id)
             m.pay_amount = pm['amount'] if pm else ''
             m.pay_notes  = pm['notes']  if pm else ''
-        if event.billed_hours:
-            event_hours = float(event.billed_hours)
-        elif event.start_time and event.end_time:
-            from datetime import datetime, date as _date, timedelta as _td
-            _start = datetime.combine(_date.today(), event.start_time)
-            _end   = datetime.combine(_date.today(), event.end_time)
-            if _end < _start:
-                _end += _td(days=1)
-            event_hours = round((_end - _start).total_seconds() / 3600, 2)
+        event_hours = _event_hours(event)
 
     context = {
         'page_title':     event.title,
@@ -892,7 +980,9 @@ def _push_to_gcal(gig, title):
         }
 
         result = service.events().insert(calendarId=GCAL_CALENDAR_ID, body=body).execute()
-        return result.get('id')
+        # Store the iCal UID (what the read-sync keys on), not the API id —
+        # _update_gcal/_delete_gcal resolve it back via an iCalUID lookup.
+        return result.get('iCalUID') or result.get('id')
     except Exception as exc:
         logging.getLogger(__name__).error('GCal push failed: %s', exc)
         return None
@@ -925,10 +1015,18 @@ def _push_event_to_gcal(event):
             body['end']   = {'date': (end_date + timedelta(days=1)).isoformat()}
 
         result = service.events().insert(calendarId=GCAL_CALENDAR_ID, body=body).execute()
-        return result.get('id')
+        # Store the iCal UID (what the read-sync keys on), not the API id —
+        # _update_gcal/_delete_gcal resolve it back via an iCalUID lookup.
+        return result.get('iCalUID') or result.get('id')
     except Exception as exc:
         logger.error('GCal push failed: %s', exc)
         return None
+
+
+def _api_event_id(raw_id):
+    """For events Google itself created, the iCal UID is '<api id>@google.com',
+    so the API id can be read straight off it (no lookup round-trip)."""
+    return raw_id[:-len('@google.com')] if raw_id.endswith('@google.com') else raw_id
 
 
 def _resolve_gcal_event_id(service, raw_id):
@@ -967,7 +1065,7 @@ def _update_gcal(event):
             # adjustment the read-sync makes going the other direction).
             body['end']   = {'date': (end_date + timedelta(days=1)).isoformat()}
 
-        event_id = event.google_event_id
+        event_id = _api_event_id(event.google_event_id)
         try:
             service.events().update(calendarId=GCAL_CALENDAR_ID, eventId=event_id, body=body).execute()
         except HttpError as exc:
@@ -994,7 +1092,7 @@ def _delete_gcal(google_event_id):
         return
     try:
         try:
-            service.events().delete(calendarId=GCAL_CALENDAR_ID, eventId=google_event_id).execute()
+            service.events().delete(calendarId=GCAL_CALENDAR_ID, eventId=_api_event_id(google_event_id)).execute()
         except HttpError as exc:
             if exc.resp.status != 404:
                 raise

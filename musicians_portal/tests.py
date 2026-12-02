@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, time as datetime_time, timedelta
 from decimal import Decimal
 from unittest import mock
 
@@ -387,3 +387,110 @@ class ContractTests(TestCase):
                 self.assertIn('err=twilio', resp.url)
             contract2.refresh_from_db()
             self.assertEqual(contract2.status, 'draft')
+
+
+ICAL_FEED = b"""BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:abc123@google.com
+SUMMARY:Gerry - Pager
+DTSTART;TZID=America/Chicago:20261203T080000
+DTEND;TZID=America/Chicago:20261210T080000
+END:VEVENT
+BEGIN:VEVENT
+UID:late@google.com
+SUMMARY:Boda
+DTSTART;TZID=America/Chicago:20261205T190000
+DTEND;TZID=America/Chicago:20261206T010000
+END:VEVENT
+END:VCALENDAR
+"""
+
+
+class ICalSyncTests(TestCase):
+    def _sync(self):
+        from . import views
+        resp = mock.Mock(content=ICAL_FEED)
+        resp.raise_for_status = mock.Mock()
+        with mock.patch.object(views, 'GOOGLE_ICAL_URL', 'https://example.test/cal.ics'), \
+             mock.patch.object(views.http_requests, 'get', return_value=resp):
+            return views._do_ical_sync()
+
+    def test_portal_event_with_api_id_is_kept_not_replaced(self):
+        # Created in the portal before the fix: stored the API id, not the UID
+        ev = Event.objects.create(
+            title='Gerry - Pager', event_type='other', date=date(2026, 12, 3),
+            end_date=date(2026, 12, 10), billed_hours=Decimal('24'),
+            google_event_id='abc123')
+        self._sync()
+        ev.refresh_from_db()
+        self.assertEqual(ev.event_type, 'other')
+        self.assertEqual(ev.google_event_id, 'abc123@google.com')
+        self.assertEqual(ev.billed_hours, Decimal('24'))
+        self.assertEqual(Event.objects.filter(title='Gerry - Pager').count(), 1)
+
+    def test_timed_multi_day_event_keeps_last_day(self):
+        self._sync()
+        pager = Event.objects.get(google_event_id='abc123@google.com')
+        self.assertEqual(pager.date, date(2026, 12, 3))
+        self.assertEqual(pager.end_date, date(2026, 12, 10))
+
+    def test_gig_past_midnight_stays_single_day(self):
+        self._sync()
+        boda = Event.objects.get(google_event_id='late@google.com')
+        self.assertIsNone(boda.end_date)
+
+
+class UpcomingEstimateTests(TestCase):
+    def setUp(self):
+        from . import views
+        self.views = views
+        self.admin = User.objects.create_user(
+            username='gerry', password='pw', role='admin', default_hourly_rate=Decimal('100'))
+        self.musician = User.objects.create_user(
+            username='juan', password='pw', role='musician', default_hourly_rate=Decimal('50'))
+        self.today = date(2026, 12, 2)
+        self.gig = Event.objects.create(
+            title='Boda', event_type='gig', date=date(2026, 12, 12),
+            start_time=datetime_time(19), end_time=datetime_time(21),
+            total_charged=Decimal('600'))
+
+    def _stats(self, user):
+        with mock.patch.object(self.views.timezone, 'localtime') as lt:
+            lt.return_value.time.return_value = datetime_time(12)
+            return self.views._month_financial_stats(user, 2026, 12, self.today)
+
+    def test_musician_estimate_uses_hourly_rate(self):
+        s = self._stats(self.musician)
+        self.assertEqual(s['my_upcoming_est'], 100.0)   # $50 × 2 h
+        self.assertEqual(s['my_upcoming'], 100.0)
+
+    def test_lead_gets_what_is_left_after_musicians(self):
+        s = self._stats(self.admin)
+        self.assertEqual(s['my_upcoming_est'], 500.0)   # 600 − 100
+        self.assertEqual(s['biz_upcoming'], 600.0)
+
+    def test_saved_pay_replaces_estimate(self):
+        MusicianPay.objects.create(event=self.gig, musician=self.musician, amount=Decimal('80'))
+        s = self._stats(self.musician)
+        self.assertEqual(s['my_upcoming_est'], 0)
+        self.assertEqual(s['my_upcoming'], 80.0)
+
+    def test_cant_make_it_is_not_counted(self):
+        from .models import EventAttendance
+        EventAttendance.objects.create(event=self.gig, user=self.musician, status='unavailable')
+        self.assertEqual(self._stats(self.musician)['my_upcoming_est'], 0)
+
+    def test_band_estimate_from_hourly_rate_when_no_total(self):
+        self.gig.total_charged = None
+        self.gig.rate_per_hour = Decimal('250')
+        self.gig.save()
+        s = self._stats(self.admin)
+        self.assertEqual(s['biz_upcoming_est'], 500.0)
+        self.assertEqual(s['biz_upcoming'], 500.0)
+
+    def test_calendar_page_shows_estimate_badge(self):
+        self.client.login(username='juan', password='pw')
+        resp = self.client.get(reverse('portal_calendar') + '?year=2026&month=12')
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'id="stat-my-upcoming-est"')

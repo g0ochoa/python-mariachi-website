@@ -589,3 +589,10 @@ class MyPayHoursTests(TestCase):
         self.assertTrue(pl['is_lead'])
         self.assertEqual(pl['goal'], 2000)
         self.assertContains(self.resp, 'id="mp-planner"')
+
+    def test_planner_leaves_out_guests(self):
+        User.objects.create_user(username='guest-miguel', password='pw', role='musician',
+                                 is_guest=True, default_hourly_rate=Decimal('80'))
+        resp = self.client.get(reverse('portal_my_pay') + '?year=2025')
+        self.assertEqual(resp.context['planner']['musician_cost'], 190.0)
+        self.assertNotIn('guest-miguel', [m.username for m in resp.context['roster_musicians']])

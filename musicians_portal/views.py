@@ -1775,9 +1775,11 @@ def my_pay(request):
 
     # Goal planner defaults — today's roster, the same split as Auto-Calculate:
     # musicians earn their hourly rate, leads/admins share whatever is left.
+    # Guests (subs like a one-off violinist) are left out — they aren't the usual lineup.
     User = get_user_model()
-    active_now = (Q(active_from__isnull=True) | Q(active_from__lte=today)) &                  (Q(active_until__isnull=True) | Q(active_until__gte=today))
-    roster = User.objects.filter(active_now, is_test_account=False)
+    active_now = ((Q(active_from__isnull=True) | Q(active_from__lte=today))
+                  & (Q(active_until__isnull=True) | Q(active_until__gte=today)))
+    roster = User.objects.filter(active_now, is_test_account=False, is_guest=False)
     paid_by_hour = list(roster.filter(role='musician', default_hourly_rate__isnull=False)
                         .order_by('first_name', 'username'))
     planner = {

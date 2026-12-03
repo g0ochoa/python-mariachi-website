@@ -494,3 +494,57 @@ class UpcomingEstimateTests(TestCase):
         resp = self.client.get(reverse('portal_calendar') + '?year=2026&month=12')
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, 'id="stat-my-upcoming-est"')
+
+
+class MyPayTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(username='gerry', password='pw', role='admin')
+        self.musician = User.objects.create_user(username='juan', password='pw', role='musician')
+        self.march = Event.objects.create(
+            title='Boda', event_type='gig', date=date(2025, 3, 8),
+            total_charged=Decimal('1000'), is_paid=True)
+        self.may = Event.objects.create(
+            title='Quince', event_type='gig', date=date(2025, 5, 17))
+        MusicianPay.objects.create(event=self.march, musician=self.musician,
+                                   amount=Decimal('200'), is_paid=True)
+        MusicianPay.objects.create(event=self.may, musician=self.musician,
+                                   amount=Decimal('150'))
+        MusicianPay.objects.create(event=self.march, musician=self.admin,
+                                   amount=Decimal('400'), is_paid=True)
+
+    def _get(self, user, year=2025):
+        self.client.login(username=user.username, password='pw')
+        return self.client.get(reverse('portal_my_pay') + f'?year={year}')
+
+    def test_months_and_totals_are_the_viewers_own(self):
+        resp = self._get(self.musician)
+        self.assertEqual(resp.status_code, 200)
+        months = resp.context['months']
+        self.assertEqual(len(months), 12)
+        self.assertEqual(months[2]['paid'], 200.0)
+        self.assertEqual(months[2]['gigs'], 1)
+        self.assertEqual(months[4]['owed'], 150.0)          # played, unpaid
+        self.assertEqual(resp.context['totals']['paid'], 200.0)
+        self.assertEqual(resp.context['totals']['to_come'], 150.0)
+        self.assertEqual(resp.context['best_month']['label'], 'March')
+        self.assertNotContains(resp, 'Band paid')
+
+    def test_finance_user_sees_band_columns(self):
+        resp = self._get(self.admin)
+        self.assertContains(resp, 'Band paid')
+        self.assertEqual(resp.context['months'][2]['paid'], 400.0)
+        self.assertEqual(resp.context['months'][2]['biz_paid'], 1000.0)
+
+    def test_bad_year_falls_back(self):
+        self.client.login(username='juan', password='pw')
+        resp = self.client.get(reverse('portal_my_pay') + '?year=abc')
+        self.assertEqual(resp.status_code, 200)
+
+    def test_customers_are_blocked(self):
+        cust = User.objects.create_user(username='cli', password='pw', role='customer')
+        self.assertEqual(self._get(cust).status_code, 403)
+
+    def test_linked_from_dashboard(self):
+        self.client.login(username='juan', password='pw')
+        self.assertContains(self.client.get(reverse('portal_dashboard')),
+                            reverse('portal_my_pay'))

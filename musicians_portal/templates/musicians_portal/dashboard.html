@@ -37,7 +37,7 @@
     <!-- Quick Access Cards -->
     <div class="row g-4 mb-5">
 
-        <div class="col-md-4">
+        <div class="col-md-6 col-lg-3">
             <div class="card h-100 border-0 shadow-sm">
                 <div class="card-body text-center p-4">
                     <i class="bi bi-music-note-beamed display-4 text-danger mb-3"></i>
@@ -50,7 +50,7 @@
             </div>
         </div>
 
-        <div class="col-md-4">
+        <div class="col-md-6 col-lg-3">
             <div class="card h-100 border-0 shadow-sm">
                 <div class="card-body text-center p-4">
                     <i class="bi bi-calendar-event display-4 text-danger mb-3"></i>
@@ -63,7 +63,20 @@
             </div>
         </div>
 
-        <div class="col-md-4">
+        <div class="col-md-6 col-lg-3">
+            <div class="card h-100 border-0 shadow-sm">
+                <div class="card-body text-center p-4">
+                    <i class="bi bi-bar-chart-fill display-4 text-danger mb-3"></i>
+                    <h5 class="card-title fw-bold">My Pay</h5>
+                    <p class="card-text text-muted">See what you made each month, what you're owed, and what's coming up.</p>
+                    <a href="{% url 'portal_my_pay' %}" class="btn btn-outline-danger btn-sm mt-2">
+                        View My Pay
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6 col-lg-3">
             <div class="card h-100 border-0 shadow-sm">
                 <div class="card-body text-center p-4">
                     <i class="bi bi-folder2-open display-4 text-danger mb-3"></i>

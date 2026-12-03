@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+
+{% block content %}
+<style>
+  .mp-paid  { --c: #198754; }
+  .mp-come  { --c: #3d7fe0; }
+  .mp-swatch { display:inline-block; width:.7rem; height:.7rem; border-radius:2px; background:var(--c); vertical-align:-1px; }
+  .mp-swatch.mp-come { background: repeating-linear-gradient(45deg, var(--c) 0 3px, #8fb4ee 3px 5px); }
+
+  .mp-chart { position:relative; display:flex; align-items:flex-end; gap:6px; height:200px;
+              padding:0 4px; border-bottom:1px solid #d9d4cc; }
+  .mp-col   { flex:1; height:100%; display:flex; flex-direction:column; justify-content:flex-end;
+              align-items:center; text-decoration:none; position:relative; border-radius:4px; }
+  .mp-col:hover, .mp-col:focus-visible { background:rgba(0,0,0,.04); outline:none; }
+  .mp-bar   { width:min(36px, 70%); display:flex; flex-direction:column; justify-content:flex-end; gap:2px; height:100%; }
+  .mp-seg   { width:100%; background:var(--c); }
+  .mp-seg.mp-come { background: repeating-linear-gradient(45deg, var(--c) 0 3px, #8fb4ee 3px 5px); }
+  .mp-bar > .mp-seg:first-child { border-radius:4px 4px 0 0; }
+  .mp-mlabel.mp-current { color:#c41e3a; font-weight:700; }
+  .mp-mlabels { display:flex; gap:6px; padding:4px 4px 0; }
+  .mp-mlabel { flex:1; text-align:center; font-size:.72rem; color:#6c757d; }
+  .mp-peak  { position:absolute; top:-1.1rem; left:4px; font-size:.7rem; color:#6c757d; }
+  .mp-peakline { position:absolute; top:0; left:0; right:0; border-top:1px dashed #e3ded6; }
+
+  .mp-tip { position:absolute; z-index:5; pointer-events:none; background:#212529; color:#fff;
+            font-size:.75rem; padding:.4rem .55rem; border-radius:6px; white-space:nowrap;
+            transform:translate(-50%, -100%); display:none; }
+  .mp-tip .mp-swatch { margin-right:.3rem; }
+
+  .mp-table td, .mp-table th { white-space:nowrap; }
+  .mp-table .mp-zero { color:#adb5bd; }
+  .mp-table tr.mp-current-row > * { background:#fff7e6; }
+</style>
+
+<div class="container py-4" style="max-width:1000px;">
+
+  <a href="{% url 'portal_dashboard' %}" class="btn btn-outline-secondary btn-sm mb-4">
+    <i class="bi bi-arrow-left me-1"></i>Back to Portal
+  </a>
+  <a href="{% url 'portal_calendar' %}" class="btn btn-outline-secondary btn-sm mb-4 ms-2">
+    <i class="bi bi-calendar-event me-1"></i>Back to Calendar
+  </a>
+
+  <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h1 class="h3 mb-0"><i class="bi bi-bar-chart-fill me-2 text-success"></i>{{ page_title }}</h1>
+    <form method="get">
+      <select name="year" class="form-select form-select-sm" style="width:100px;" onchange="this.form.submit()" aria-label="Year">
+        {% for y in year_list %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}
+      </select>
+    </form>
+  </div>
+
+  <!-- Headline numbers -->
+  <div class="row g-2 mb-4">
+    <div class="col-6 col-md-4">
+      <div class="card border-0 shadow-sm text-center py-2 px-1 h-100">
+        <div class="text-muted mb-1" style="font-size:.75rem;"><i class="bi bi-check-circle-fill text-success me-1"></i>Paid in {{ year }}</div>
+        <div class="fw-bold text-success" style="font-size:1.25rem;">${{ totals.paid|floatformat:2 }}</div>
+        <div class="text-muted" style="font-size:.7rem;">{{ totals.gigs }} gig{{ totals.gigs|pluralize }} played</div>
+      </div>
+    </div>
+    <div class="col-6 col-md-4">
+      <div class="card border-0 shadow-sm text-center py-2 px-1 h-100">
+        <div class="text-muted mb-1" style="font-size:.75rem;"><i class="bi bi-hourglass-split text-primary me-1"></i>Still to come</div>
+        <div class="fw-bold text-primary" style="font-size:1.25rem;">${{ totals.to_come|floatformat:2 }}</div>
+        <div class="text-muted" style="font-size:.7rem;">${{ totals.owed|floatformat:2 }} owed · ${{ totals.upcoming|floatformat:2 }} upcoming</div>
+      </div>
+    </div>
+    <div class="col-12 col-md-4">
+      <div class="card border-0 shadow-sm text-center py-2 px-1 h-100">
+        <div class="text-muted mb-1" style="font-size:.75rem;"><i class="bi bi-trophy-fill text-warning me-1"></i>Best month</div>
+        {% if best_month %}
+        <div class="fw-bold" style="font-size:1.25rem; color:#e6a817;">{{ best_month.label }}</div>
+        <div class="text-muted" style="font-size:.7rem;">${{ best_month.paid|floatformat:2 }} paid</div>
+        {% else %}
+        <div class="fw-bold text-muted" style="font-size:1.25rem;">—</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Chart -->
+  <div class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+      <div class="d-flex justify-content-between flex-wrap gap-2 mb-4" style="font-size:.8rem;">
+        <span class="fw-semibold">My pay each month</span>
+        <span class="text-muted">
+          <span class="me-3"><span class="mp-swatch mp-paid"></span> Paid</span>
+          <span><span class="mp-swatch mp-come"></span> Still to come (owed + upcoming)</span>
+        </span>
+      </div>
+      {% if peak %}
+      <div class="mp-chart" id="mp-chart">
+        <div class="mp-peakline"></div>
+        <span class="mp-peak">${{ peak|floatformat:0 }}</span>
+        {% for r in months %}
+        <a class="mp-col {% if r.is_current %}mp-current{% endif %}"
+           href="{% url 'portal_calendar' %}?year={{ year }}&month={{ r.month }}"
+           data-label="{{ r.label }}" data-paid="{{ r.paid|floatformat:2 }}"
+           data-come="{{ r.to_come|floatformat:2 }}" data-est="{{ r.upcoming_est|floatformat:2 }}"
+           aria-label="{{ r.label }}: ${{ r.paid|floatformat:2 }} paid, ${{ r.to_come|floatformat:2 }} still to come">
+          <div class="mp-bar">
+            {% if r.to_come_pct %}<div class="mp-seg mp-come" style="height:{{ r.to_come_pct }}%"></div>{% endif %}
+            {% if r.paid_pct %}<div class="mp-seg mp-paid" style="height:{{ r.paid_pct }}%"></div>{% endif %}
+          </div>
+        </a>
+        {% endfor %}
+        <div class="mp-tip" id="mp-tip"></div>
+      </div>
+      <div class="mp-mlabels">
+        {% for r in months %}<span class="mp-mlabel {% if r.is_current %}mp-current{% endif %}">{{ r.short }}</span>{% endfor %}
+      </div>
+      {% else %}
+      <p class="text-muted text-center my-4">No pay recorded for {{ year }} yet.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Table -->
+  <div class="card border-0 shadow-sm">
+    <div class="table-responsive">
+      <table class="table table-sm table-hover mb-0 align-middle mp-table">
+        <thead class="table-light">
+          <tr>
+            <th>Month</th>
+            <th class="text-end">Gigs</th>
+            <th class="text-end">Paid</th>
+            <th class="text-end">Owed</th>
+            <th class="text-end">Upcoming</th>
+            {% if is_finance %}
+            <th class="text-end border-start">Band paid</th>
+            <th class="text-end">Band owed</th>
+            <th class="text-end">Band upcoming</th>
+            {% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in months %}
+          <tr class="{% if r.is_current %}mp-current-row{% endif %}">
+            <td><a href="{% url 'portal_calendar' %}?year={{ year }}&month={{ r.month }}" class="text-decoration-none">{{ r.label }}</a></td>
+            <td class="text-end {% if not r.gigs %}mp-zero{% endif %}">{{ r.gigs }}</td>
+            <td class="text-end {% if r.paid %}text-success fw-semibold{% else %}mp-zero{% endif %}">${{ r.paid|floatformat:2 }}</td>
+            <td class="text-end {% if r.owed %}text-danger{% else %}mp-zero{% endif %}">${{ r.owed|floatformat:2 }}</td>
+            <td class="text-end {% if r.upcoming %}text-primary{% else %}mp-zero{% endif %}">
+              ${{ r.upcoming|floatformat:2 }}{% if r.upcoming_est %} <span class="badge bg-info text-dark" style="font-size:.6rem;" title="Includes gigs with no pay saved yet, estimated like Auto-Calculate">est.</span>{% endif %}
+            </td>
+            {% if is_finance %}
+            <td class="text-end border-start {% if not r.biz_paid %}mp-zero{% endif %}">${{ r.biz_paid|floatformat:2 }}</td>
+            <td class="text-end {% if not r.biz_owed %}mp-zero{% endif %}">${{ r.biz_owed|floatformat:2 }}</td>
+            <td class="text-end {% if not r.biz_upcoming %}mp-zero{% endif %}">${{ r.biz_upcoming|floatformat:2 }}</td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot class="table-light fw-bold">
+          <tr>
+            <td>Total {{ year }}</td>
+            <td class="text-end">{{ totals.gigs }}</td>
+            <td class="text-end text-success">${{ totals.paid|floatformat:2 }}</td>
+            <td class="text-end">${{ totals.owed|floatformat:2 }}</td>
+            <td class="text-end">${{ totals.upcoming|floatformat:2 }}</td>
+            {% if is_finance %}
+            <td class="text-end border-start">${{ totals.biz_paid|floatformat:2 }}</td>
+            <td class="text-end">${{ totals.biz_owed|floatformat:2 }}</td>
+            <td class="text-end">${{ totals.biz_upcoming|floatformat:2 }}</td>
+            {% endif %}
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+  <p class="text-muted mt-2" style="font-size:.75rem;">
+    Paid = pay marked paid. Owed = gigs already played, not paid yet. Upcoming = gigs still ahead
+    (including an estimate for gigs with no pay saved). Click a month to open it on the calendar.
+  </p>
+</div>
+
+<script>
+(function () {
+  var chart = document.getElementById('mp-chart');
+  var tip   = document.getElementById('mp-tip');
+  if (!chart || !tip) return;
+  function show(col) {
+    var est = parseFloat(col.dataset.est) > 0 ? ' <span style="opacity:.7">(incl. $' + col.dataset.est + ' est.)</span>' : '';
+    tip.innerHTML = '<div class="fw-semibold mb-1">' + col.dataset.label + '</div>' +
+      '<div><span class="mp-swatch mp-paid"></span>Paid $' + col.dataset.paid + '</div>' +
+      '<div><span class="mp-swatch mp-come"></span>Still to come $' + col.dataset.come + est + '</div>';
+    var c = chart.getBoundingClientRect(), r = col.getBoundingClientRect();
+    var x = r.left - c.left + r.width / 2;
+    tip.style.display = 'block';
+    var half = tip.offsetWidth / 2;
+    x = Math.max(half, Math.min(c.width - half, x));
+    tip.style.left = x + 'px';
+    tip.style.top  = '-6px';
+  }
+  function hide() { tip.style.display = 'none'; }
+  chart.querySelectorAll('.mp-col').forEach(function (col) {
+    col.addEventListener('mouseenter', function () { show(col); });
+    col.addEventListener('focus',      function () { show(col); });
+    col.addEventListener('mouseleave', hide);
+    col.addEventListener('blur',       hide);
+  });
+})();
+</script>
+{% endblock %}

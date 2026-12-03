@@ -26,6 +26,7 @@ urlpatterns = [
     path('portal/calendar/events/<int:event_id>/pay/mark-paid/', views.mark_event_paid, name='portal_mark_event_paid'),
     path('portal/calendar/events/<int:event_id>/guests/new/', views.guest_musician_create, name='portal_guest_create'),
     path('portal/calendar/events/<int:event_id>/guests/<int:musician_id>/deactivate/', views.guest_musician_deactivate, name='portal_guest_deactivate'),
+    path('portal/pay/mine/', views.my_pay, name='portal_my_pay'),
     path('portal/pay/summary/', views.pay_summary, name='portal_pay_summary'),
 
     # Contracts (portal, finance-gated)

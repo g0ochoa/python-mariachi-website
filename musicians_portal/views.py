@@ -18,7 +18,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q, Sum, Case, When, DecimalField
+from django.db.models import Q, Sum, Count, Case, When, DecimalField
 from django.http import JsonResponse
 from django.views.decorators.http import require_POST
 from .models import Song, Event, EventAttendance, Gig, MusicianPay, Contract, ContractTemplate
@@ -1666,6 +1666,81 @@ def contract_sign(request, token):
     })
     resp['X-Robots-Tag'] = 'noindex, nofollow'
     return resp
+
+
+@login_required
+def my_pay(request):
+    """Month-by-month pay for the signed-in member (admins/leads also see the
+    band's revenue). Each month reuses the same numbers as the calendar's
+    stat cards, so the two pages always agree."""
+    _require_portal(request)
+
+    today = timezone.localdate()
+    try:
+        year = int(request.GET.get('year', today.year))
+    except ValueError:
+        year = today.year
+
+    pay_years = MusicianPay.objects.filter(musician=request.user).dates('event__date', 'year')
+    year_list = sorted({d.year for d in pay_years} | {today.year, year}, reverse=True)
+
+    now_time = timezone.localtime().time()
+    played   = _played_q('event__', today, now_time)
+    gig_counts = dict(
+        MusicianPay.objects.filter(musician=request.user, event__date__year=year)
+        .filter(played)
+        .values_list('event__date__month')
+        .annotate(n=Count('id'))
+    )
+
+    months = []
+    for m in range(1, 13):
+        st = _month_financial_stats(request.user, year, m, today)
+        row = {
+            'month':      m,
+            'label':      date(year, m, 1).strftime('%B'),
+            'short':      date(year, m, 1).strftime('%b'),
+            'is_current': (year, m) == (today.year, today.month),
+            'is_future':  (year, m) > (today.year, today.month),
+            'gigs':       gig_counts.get(m, 0),
+            'paid':       float(st['my_earned']),
+            'owed':       float(st['my_owed']),
+            'upcoming':   float(st['my_upcoming']),
+            'upcoming_est': float(st['my_upcoming_est']),
+        }
+        if st['is_finance']:
+            row.update({
+                'biz_paid':     float(st['biz_earned']),
+                'biz_owed':     float(st['biz_owed']),
+                'biz_upcoming': float(st['biz_upcoming']),
+            })
+        months.append(row)
+
+    totals = {k: sum(r.get(k, 0) for r in months)
+              for k in ('gigs', 'paid', 'owed', 'upcoming', 'upcoming_est',
+                        'biz_paid', 'biz_owed', 'biz_upcoming')}
+
+    # Bar heights (percent of the tallest month: paid + still to come)
+    peak = max([r['paid'] + r['owed'] + r['upcoming'] for r in months] + [0])
+    for r in months:
+        r['to_come'] = r['owed'] + r['upcoming']
+        r['paid_pct']    = round(r['paid'] / peak * 100, 1) if peak else 0
+        r['to_come_pct'] = round(r['to_come'] / peak * 100, 1) if peak else 0
+        r['total']       = r['paid'] + r['to_come']
+
+    totals['to_come'] = totals['owed'] + totals['upcoming']
+    best = max(months, key=lambda r: r['paid'])
+    context = {
+        'page_title': 'My Pay by Month',
+        'year':       year,
+        'year_list':  year_list,
+        'months':     months,
+        'totals':     totals,
+        'peak':       peak,
+        'best_month': best if best['paid'] > 0 else None,
+        'is_finance': _is_finance_user(request.user),
+    }
+    return render(request, 'musicians_portal/my_pay.html', context)
 
 
 @login_required

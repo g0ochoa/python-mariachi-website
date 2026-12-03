@@ -88,10 +88,11 @@
           </div>
         </div>
         <div class="col-3">
-          <div class="card border-0 shadow-sm text-center py-2 px-1">
+          <a href="{% url 'portal_my_pay' %}" class="card border-0 shadow-sm text-center py-2 px-1 text-decoration-none h-100" title="See my pay month by month">
             <div class="text-muted mb-1" style="font-size:.7rem;"><i class="bi bi-graph-up-arrow text-warning me-1"></i>YTD since Jan 1</div>
             <div class="fw-bold" style="font-size:1rem; color:#e6a817;" id="stat-my-ytd">${{ month_stats.my_ytd|floatformat:2 }}</div>
-          </div>
+            <div class="text-muted" style="font-size:.6rem;">By month <i class="bi bi-chevron-right"></i></div>
+          </a>
         </div>
       </div>
       {% if month_stats.is_finance %}

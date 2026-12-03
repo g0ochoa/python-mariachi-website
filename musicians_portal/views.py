@@ -1693,6 +1693,26 @@ def my_pay(request):
         .annotate(n=Count('id'))
     )
 
+    # Hours played per month: the gigs counted above (played, with my pay on
+    # them), using billed_hours or the start→end span. Gigs with neither are
+    # counted separately so the hours aren't silently short.
+    hours_by_m   = {m: 0.0 for m in range(1, 13)}
+    no_hours_by_m = {m: 0 for m in range(1, 13)}
+    pay_with_hours = hours_known = 0.0
+    gigs_with_hours = 0
+    played_rows = (MusicianPay.objects
+                   .filter(musician=request.user, event__date__year=year)
+                   .filter(played).select_related('event'))
+    for mp in played_rows:
+        h = _event_hours(mp.event)
+        if h:
+            hours_by_m[mp.event.date.month] += h
+            pay_with_hours += float(mp.amount)
+            hours_known    += h
+            gigs_with_hours += 1
+        else:
+            no_hours_by_m[mp.event.date.month] += 1
+
     months = []
     for m in range(1, 13):
         st = _month_financial_stats(request.user, year, m, today)
@@ -1703,6 +1723,8 @@ def my_pay(request):
             'is_current': (year, m) == (today.year, today.month),
             'is_future':  (year, m) > (today.year, today.month),
             'gigs':       gig_counts.get(m, 0),
+            'hours':      round(hours_by_m[m], 2),
+            'no_hours':   no_hours_by_m[m],
             'paid':       float(st['my_earned']),
             'owed':       float(st['my_owed']),
             'upcoming':   float(st['my_upcoming']),
@@ -1729,6 +1751,48 @@ def my_pay(request):
         r['total']       = r['paid'] + r['to_come']
 
     totals['to_come'] = totals['owed'] + totals['upcoming']
+    totals['hours']   = round(sum(hours_by_m.values()), 2)
+    totals['no_hours'] = sum(no_hours_by_m.values())
+
+    # Averages over finished months only: a past year counts all 12, this
+    # year counts the months already over (the current one is still filling up).
+    if year < today.year:
+        done = 12
+    elif year == today.year:
+        done = max(today.month - 1, 1)
+    else:
+        done = 0
+    done_rows = months[:done]
+    averages = {
+        'months':  done,
+        'through': date(year, done, 1).strftime('%B') if done else '',
+        'hours':   round(sum(r['hours'] for r in done_rows) / done, 1) if done else 0,
+        'earned':  round(sum(r['paid'] + r['owed'] for r in done_rows) / done, 2) if done else 0,
+        'gigs':    round(sum(r['gigs'] for r in done_rows) / done, 1) if done else 0,
+        'hours_per_gig': round(hours_known / gigs_with_hours, 1) if gigs_with_hours else 0,
+        'pay_per_hour':  round(pay_with_hours / hours_known, 2) if hours_known else 0,
+    }
+
+    # Goal planner defaults — today's roster, the same split as Auto-Calculate:
+    # musicians earn their hourly rate, leads/admins share whatever is left.
+    User = get_user_model()
+    active_now = (Q(active_from__isnull=True) | Q(active_from__lte=today)) &                  (Q(active_until__isnull=True) | Q(active_until__gte=today))
+    roster = User.objects.filter(active_now, is_test_account=False)
+    paid_by_hour = list(roster.filter(role='musician', default_hourly_rate__isnull=False)
+                        .order_by('first_name', 'username'))
+    planner = {
+        'goal':          2000,
+        'rate':          750,
+        'rates':         [700, 750, 800],
+        'musician_cost': float(sum(m.default_hourly_rate for m in paid_by_hour)),
+        'leads':         roster.filter(role__in=['admin', 'lead']).count() or 1,
+        'is_lead':       request.user.role in ('admin', 'lead'),
+        'my_rate':       float(request.user.default_hourly_rate or 0),
+        'pay_per_hour':  averages['pay_per_hour'],
+        'avg_hours':     averages['hours'],
+        'hours_per_gig': averages['hours_per_gig'] or 3,
+        'year':          year,
+    }
     best = max(months, key=lambda r: r['paid'])
     context = {
         'page_title': 'My Pay by Month',
@@ -1739,6 +1803,11 @@ def my_pay(request):
         'peak':       peak,
         'best_month': best if best['paid'] > 0 else None,
         'is_finance': _is_finance_user(request.user),
+        'averages':   averages,
+        'planner':    planner,
+        'roster_musicians': paid_by_hour,
+        'chart_data': [{'m': r['short'], 'paid': r['paid'], 'come': r['to_come'],
+                        'hours': r['hours']} for r in months],
     }
     return render(request, 'musicians_portal/my_pay.html', context)
 

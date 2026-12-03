@@ -548,3 +548,44 @@ class MyPayTests(TestCase):
         self.client.login(username='juan', password='pw')
         self.assertContains(self.client.get(reverse('portal_dashboard')),
                             reverse('portal_my_pay'))
+
+
+class MyPayHoursTests(TestCase):
+    def setUp(self):
+        self.lead = User.objects.create_user(username='gerry', password='pw', role='admin')
+        self.m1 = User.objects.create_user(username='ana', password='pw', role='musician',
+                                           default_hourly_rate=Decimal('100'))
+        self.m2 = User.objects.create_user(username='luis', password='pw', role='musician',
+                                           default_hourly_rate=Decimal('90'))
+        # Two past gigs in Feb 2025: 3 h (times) and 2 h (billed hours); one with no hours
+        feb_a = Event.objects.create(title='A', event_type='gig', date=date(2025, 2, 1),
+                                     start_time=datetime_time(18), end_time=datetime_time(21))
+        feb_b = Event.objects.create(title='B', event_type='gig', date=date(2025, 2, 8),
+                                     billed_hours=Decimal('2'))
+        mar_c = Event.objects.create(title='C', event_type='gig', date=date(2025, 3, 1))
+        for ev, amt in ((feb_a, 600), (feb_b, 400), (mar_c, 300)):
+            MusicianPay.objects.create(event=ev, musician=self.lead, amount=Decimal(amt), is_paid=True)
+        self.client.login(username='gerry', password='pw')
+        self.resp = self.client.get(reverse('portal_my_pay') + '?year=2025')
+
+    def test_hours_per_month_and_missing_hours(self):
+        months = self.resp.context['months']
+        self.assertEqual(months[1]['hours'], 5.0)
+        self.assertEqual(months[2]['hours'], 0)
+        self.assertEqual(months[2]['no_hours'], 1)
+        self.assertEqual(self.resp.context['totals']['hours'], 5.0)
+
+    def test_averages_over_a_finished_year(self):
+        avg = self.resp.context['averages']
+        self.assertEqual(avg['months'], 12)
+        self.assertAlmostEqual(avg['hours'], 0.4)            # 5 h / 12
+        self.assertEqual(avg['hours_per_gig'], 2.5)
+        self.assertEqual(avg['pay_per_hour'], 200.0)         # $1000 over 5 h
+
+    def test_planner_defaults_follow_roster(self):
+        pl = self.resp.context['planner']
+        self.assertEqual(pl['musician_cost'], 190.0)
+        self.assertEqual(pl['leads'], 1)
+        self.assertTrue(pl['is_lead'])
+        self.assertEqual(pl['goal'], 2000)
+        self.assertContains(self.resp, 'id="mp-planner"')

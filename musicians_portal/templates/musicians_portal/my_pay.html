@@ -4,23 +4,29 @@
 <style>
   .mp-paid  { --c: #198754; }
   .mp-come  { --c: #3d7fe0; }
+  .mp-hrs   { --c: #6f42c1; }
   .mp-swatch { display:inline-block; width:.7rem; height:.7rem; border-radius:2px; background:var(--c); vertical-align:-1px; }
-  .mp-swatch.mp-come { background: repeating-linear-gradient(45deg, var(--c) 0 3px, #8fb4ee 3px 5px); }
+  .mp-swatch.mp-come, .mp-seg.mp-come { background: repeating-linear-gradient(45deg, var(--c) 0 3px, #8fb4ee 3px 5px); }
+  .mp-line-key { display:inline-block; width:1.1rem; border-top:2px dashed #212529; vertical-align:3px; }
+  .mp-line-key.mp-avg { border-top-style:dotted; border-color:#6c757d; }
 
-  .mp-chart { position:relative; display:flex; align-items:flex-end; gap:6px; height:200px;
-              padding:0 4px; border-bottom:1px solid #d9d4cc; }
+  .mp-chart { position:relative; display:flex; align-items:flex-end; gap:6px; height:190px;
+              padding:0 4px; border-bottom:1px solid #d9d4cc; margin-top:1.2rem; }
   .mp-col   { flex:1; height:100%; display:flex; flex-direction:column; justify-content:flex-end;
               align-items:center; text-decoration:none; position:relative; border-radius:4px; }
   .mp-col:hover, .mp-col:focus-visible { background:rgba(0,0,0,.04); outline:none; }
   .mp-bar   { width:min(36px, 70%); display:flex; flex-direction:column; justify-content:flex-end; gap:2px; height:100%; }
   .mp-seg   { width:100%; background:var(--c); }
-  .mp-seg.mp-come { background: repeating-linear-gradient(45deg, var(--c) 0 3px, #8fb4ee 3px 5px); }
   .mp-bar > .mp-seg:first-child { border-radius:4px 4px 0 0; }
-  .mp-mlabel.mp-current { color:#c41e3a; font-weight:700; }
   .mp-mlabels { display:flex; gap:6px; padding:4px 4px 0; }
   .mp-mlabel { flex:1; text-align:center; font-size:.72rem; color:#6c757d; }
-  .mp-peak  { position:absolute; top:-1.1rem; left:4px; font-size:.7rem; color:#6c757d; }
-  .mp-peakline { position:absolute; top:0; left:0; right:0; border-top:1px dashed #e3ded6; }
+  .mp-mlabel.mp-current { color:#c41e3a; font-weight:700; }
+  .mp-top   { position:absolute; top:-1.15rem; left:4px; font-size:.7rem; color:#6c757d; }
+  .mp-ref   { position:absolute; left:0; right:0; border-top:2px dashed #212529; pointer-events:none; z-index:2; }
+  .mp-ref.mp-avg { border-top:2px dotted #6c757d; }
+  .mp-ref span { position:absolute; right:2px; top:-1.15rem; font-size:.68rem; font-weight:600;
+                 background:#fff; padding:0 .25rem; border-radius:3px; color:#212529; white-space:nowrap; }
+  .mp-ref.mp-avg span { color:#6c757d; right:auto; left:2px; }
 
   .mp-tip { position:absolute; z-index:5; pointer-events:none; background:#212529; color:#fff;
             font-size:.75rem; padding:.4rem .55rem; border-radius:6px; white-space:nowrap;
@@ -30,6 +36,13 @@
   .mp-table td, .mp-table th { white-space:nowrap; }
   .mp-table .mp-zero { color:#adb5bd; }
   .mp-table tr.mp-current-row > * { background:#fff7e6; }
+
+  .mp-plan .form-label { font-size:.75rem; color:#6c757d; margin-bottom:.2rem; }
+  .mp-plan .btn-rate.active { background:#212529; color:#fff; border-color:#212529; }
+  .mp-answer { font-size:2rem; font-weight:700; line-height:1.1; color:#212529; }
+  .mp-answer small { font-size:.9rem; font-weight:500; color:#6c757d; }
+  .mp-scen td, .mp-scen th { font-size:.82rem; }
+  .mp-scen tr.mp-sel > * { background:#eef4ff; font-weight:600; }
 </style>
 
 <div class="container py-4" style="max-width:1000px;">
@@ -52,21 +65,30 @@
 
   <!-- Headline numbers -->
   <div class="row g-2 mb-4">
-    <div class="col-6 col-md-4">
+    <div class="col-6 col-md-3">
       <div class="card border-0 shadow-sm text-center py-2 px-1 h-100">
         <div class="text-muted mb-1" style="font-size:.75rem;"><i class="bi bi-check-circle-fill text-success me-1"></i>Paid in {{ year }}</div>
         <div class="fw-bold text-success" style="font-size:1.25rem;">${{ totals.paid|floatformat:2 }}</div>
         <div class="text-muted" style="font-size:.7rem;">{{ totals.gigs }} gig{{ totals.gigs|pluralize }} played</div>
       </div>
     </div>
-    <div class="col-6 col-md-4">
+    <div class="col-6 col-md-3">
       <div class="card border-0 shadow-sm text-center py-2 px-1 h-100">
         <div class="text-muted mb-1" style="font-size:.75rem;"><i class="bi bi-hourglass-split text-primary me-1"></i>Still to come</div>
         <div class="fw-bold text-primary" style="font-size:1.25rem;">${{ totals.to_come|floatformat:2 }}</div>
         <div class="text-muted" style="font-size:.7rem;">${{ totals.owed|floatformat:2 }} owed · ${{ totals.upcoming|floatformat:2 }} upcoming</div>
       </div>
     </div>
-    <div class="col-12 col-md-4">
+    <div class="col-6 col-md-3">
+      <div class="card border-0 shadow-sm text-center py-2 px-1 h-100">
+        <div class="text-muted mb-1" style="font-size:.75rem;"><i class="bi bi-clock-fill me-1" style="color:#6f42c1;"></i>Hours played</div>
+        <div class="fw-bold" style="font-size:1.25rem; color:#6f42c1;">{{ totals.hours|floatformat:"-1" }} h</div>
+        <div class="text-muted" style="font-size:.7rem;">
+          {% if averages.months %}avg {{ averages.hours|floatformat:"-1" }} h a month{% else %}—{% endif %}
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
       <div class="card border-0 shadow-sm text-center py-2 px-1 h-100">
         <div class="text-muted mb-1" style="font-size:.75rem;"><i class="bi bi-trophy-fill text-warning me-1"></i>Best month</div>
         {% if best_month %}
@@ -79,44 +101,122 @@
     </div>
   </div>
 
-  <!-- Chart -->
-  <div class="card border-0 shadow-sm mb-4">
+  {% if averages.months %}
+  <p class="text-muted mb-4" style="font-size:.8rem;">
+    <i class="bi bi-info-circle me-1"></i>
+    Monthly averages use {{ averages.months }} finished month{{ averages.months|pluralize }} (January–{{ averages.through }}):
+    <strong>{{ averages.hours|floatformat:"-1" }} h</strong>,
+    <strong>{{ averages.gigs|floatformat:"-1" }} gigs</strong> and
+    <strong>${{ averages.earned|floatformat:0 }}</strong> a month.
+    {% if averages.hours_per_gig %}An average gig ran {{ averages.hours_per_gig|floatformat:"-1" }} h{% endif %}{% if averages.pay_per_hour %} and paid you ${{ averages.pay_per_hour|floatformat:0 }} per hour played{% endif %}.
+    {% if totals.no_hours %}<span class="text-danger">{{ totals.no_hours }} gig{{ totals.no_hours|pluralize }} had no hours (no times or billed hours) and aren't counted in the hours.</span>{% endif %}
+  </p>
+  {% endif %}
+
+  <!-- ── Goal planner ─────────────────────────────────────────────── -->
+  <div class="card border-0 shadow-sm mb-4 mp-plan" id="mp-plan">
     <div class="card-body">
-      <div class="d-flex justify-content-between flex-wrap gap-2 mb-4" style="font-size:.8rem;">
-        <span class="fw-semibold">My pay each month</span>
-        <span class="text-muted">
-          <span class="me-3"><span class="mp-swatch mp-paid"></span> Paid</span>
-          <span><span class="mp-swatch mp-come"></span> Still to come (owed + upcoming)</span>
-        </span>
-      </div>
-      {% if peak %}
-      <div class="mp-chart" id="mp-chart">
-        <div class="mp-peakline"></div>
-        <span class="mp-peak">${{ peak|floatformat:0 }}</span>
-        {% for r in months %}
-        <a class="mp-col {% if r.is_current %}mp-current{% endif %}"
-           href="{% url 'portal_calendar' %}?year={{ year }}&month={{ r.month }}"
-           data-label="{{ r.label }}" data-paid="{{ r.paid|floatformat:2 }}"
-           data-come="{{ r.to_come|floatformat:2 }}" data-est="{{ r.upcoming_est|floatformat:2 }}"
-           aria-label="{{ r.label }}: ${{ r.paid|floatformat:2 }} paid, ${{ r.to_come|floatformat:2 }} still to come">
-          <div class="mp-bar">
-            {% if r.to_come_pct %}<div class="mp-seg mp-come" style="height:{{ r.to_come_pct }}%"></div>{% endif %}
-            {% if r.paid_pct %}<div class="mp-seg mp-paid" style="height:{{ r.paid_pct }}%"></div>{% endif %}
+      <h2 class="h5 mb-1"><i class="bi bi-bullseye me-2 text-danger"></i>Goal planner</h2>
+      <p class="text-muted mb-3" style="font-size:.8rem;">How many hours a month the band needs to play for you to reach your monthly goal.</p>
+
+      <div class="row g-3 align-items-start mb-3">
+        <div class="col-6 col-md-3">
+          <label class="form-label" for="pl-goal">My monthly goal</label>
+          <div class="input-group input-group-sm">
+            <span class="input-group-text">$</span>
+            <input type="number" class="form-control" id="pl-goal" min="0" step="50" value="{{ planner.goal }}">
           </div>
-        </a>
-        {% endfor %}
-        <div class="mp-tip" id="mp-tip"></div>
+        </div>
+        {% if planner.is_lead %}
+        <div class="col-6 col-md-3">
+          <label class="form-label" for="pl-rate">Band charges per hour</label>
+          <div class="input-group input-group-sm">
+            <span class="input-group-text">$</span>
+            <input type="number" class="form-control" id="pl-rate" min="0" step="25" value="{{ planner.rate }}">
+          </div>
+          <div class="btn-group btn-group-sm mt-1 w-100" role="group" aria-label="Common rates">
+            {% for r in planner.rates %}<button type="button" class="btn btn-outline-secondary btn-rate" data-rate="{{ r }}">${{ r }}</button>{% endfor %}
+          </div>
+        </div>
+        <div class="col-6 col-md-3">
+          <label class="form-label" for="pl-cost">Musicians' pay per hour (all together)</label>
+          <div class="input-group input-group-sm">
+            <span class="input-group-text">$</span>
+            <input type="number" class="form-control" id="pl-cost" min="0" step="5" value="{{ planner.musician_cost|floatformat:0 }}">
+          </div>
+          <div class="text-muted mt-1" style="font-size:.68rem;">
+            {% if roster_musicians %}{% for m in roster_musicians %}{{ m.first_name|default:m.username }} ${{ m.default_hourly_rate|floatformat:0 }}{% if not forloop.last %} · {% endif %}{% endfor %}{% else %}No musician hourly rates set{% endif %}
+          </div>
+        </div>
+        <div class="col-6 col-md-3">
+          <label class="form-label" for="pl-leads">Leads splitting what's left</label>
+          <input type="number" class="form-control form-control-sm" id="pl-leads" min="1" step="1" value="{{ planner.leads }}">
+          <div class="text-muted mt-1" style="font-size:.68rem;">Same split as Auto-Calculate</div>
+        </div>
+        {% else %}
+        <div class="col-6 col-md-3">
+          <label class="form-label" for="pl-myrate">My pay per hour</label>
+          <div class="input-group input-group-sm">
+            <span class="input-group-text">$</span>
+            <input type="number" class="form-control" id="pl-myrate" min="0" step="5" value="{{ planner.my_rate|floatformat:0 }}">
+          </div>
+        </div>
+        {% endif %}
       </div>
-      <div class="mp-mlabels">
-        {% for r in months %}<span class="mp-mlabel {% if r.is_current %}mp-current{% endif %}">{{ r.short }}</span>{% endfor %}
+
+      <div class="row g-3 align-items-center">
+        <div class="col-md-6">
+          <div class="mp-answer" id="pl-hours">—</div>
+          <div class="mt-1" id="pl-detail" style="font-size:.85rem;"></div>
+          <div class="mt-2" id="pl-compare" style="font-size:.85rem;"></div>
+          <div class="text-muted mt-2" id="pl-actual" style="font-size:.75rem;"></div>
+        </div>
+        {% if planner.is_lead %}
+        <div class="col-md-6">
+          <table class="table table-sm mb-0 mp-scen">
+            <thead class="table-light"><tr><th>Charge / h</th><th class="text-end">Your share / h</th><th class="text-end">Hours / month</th><th class="text-end">Gigs / month</th></tr></thead>
+            <tbody id="pl-scen"></tbody>
+          </table>
+          <div class="text-muted mt-1" style="font-size:.68rem;">Same goal at each price you usually land on.</div>
+        </div>
+        {% endif %}
       </div>
-      {% else %}
-      <p class="text-muted text-center my-4">No pay recorded for {{ year }} yet.</p>
-      {% endif %}
     </div>
   </div>
 
-  <!-- Table -->
+  <!-- ── Pay chart ────────────────────────────────────────────────── -->
+  <div class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+      <div class="d-flex justify-content-between flex-wrap gap-2" style="font-size:.8rem;">
+        <span class="fw-semibold">My pay each month</span>
+        <span class="text-muted">
+          <span class="me-3"><span class="mp-swatch mp-paid"></span> Paid</span>
+          <span class="me-3"><span class="mp-swatch mp-come"></span> Still to come</span>
+          <span><span class="mp-line-key"></span> Goal</span>
+        </span>
+      </div>
+      <div class="mp-chart" id="mp-pay-chart"></div>
+      <div class="mp-mlabels" id="mp-pay-labels"></div>
+    </div>
+  </div>
+
+  <!-- ── Hours chart ──────────────────────────────────────────────── -->
+  <div class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+      <div class="d-flex justify-content-between flex-wrap gap-2" style="font-size:.8rem;">
+        <span class="fw-semibold">Hours played each month</span>
+        <span class="text-muted">
+          <span class="me-3"><span class="mp-swatch mp-hrs"></span> Hours</span>
+          <span class="me-3"><span class="mp-line-key mp-avg"></span> My average</span>
+          <span><span class="mp-line-key"></span> Needed for goal</span>
+        </span>
+      </div>
+      <div class="mp-chart" id="mp-hrs-chart"></div>
+      <div class="mp-mlabels" id="mp-hrs-labels"></div>
+    </div>
+  </div>
+
+  <!-- ── Table ────────────────────────────────────────────────────── -->
   <div class="card border-0 shadow-sm">
     <div class="table-responsive">
       <table class="table table-sm table-hover mb-0 align-middle mp-table">
@@ -124,6 +224,7 @@
           <tr>
             <th>Month</th>
             <th class="text-end">Gigs</th>
+            <th class="text-end">Hours</th>
             <th class="text-end">Paid</th>
             <th class="text-end">Owed</th>
             <th class="text-end">Upcoming</th>
@@ -139,6 +240,7 @@
           <tr class="{% if r.is_current %}mp-current-row{% endif %}">
             <td><a href="{% url 'portal_calendar' %}?year={{ year }}&month={{ r.month }}" class="text-decoration-none">{{ r.label }}</a></td>
             <td class="text-end {% if not r.gigs %}mp-zero{% endif %}">{{ r.gigs }}</td>
+            <td class="text-end {% if not r.hours %}mp-zero{% endif %}">{{ r.hours|floatformat:"-1" }}{% if r.no_hours %} <i class="bi bi-exclamation-circle text-danger" title="{{ r.no_hours }} gig{{ r.no_hours|pluralize }} with no hours"></i>{% endif %}</td>
             <td class="text-end {% if r.paid %}text-success fw-semibold{% else %}mp-zero{% endif %}">${{ r.paid|floatformat:2 }}</td>
             <td class="text-end {% if r.owed %}text-danger{% else %}mp-zero{% endif %}">${{ r.owed|floatformat:2 }}</td>
             <td class="text-end {% if r.upcoming %}text-primary{% else %}mp-zero{% endif %}">
@@ -156,6 +258,7 @@
           <tr>
             <td>Total {{ year }}</td>
             <td class="text-end">{{ totals.gigs }}</td>
+            <td class="text-end">{{ totals.hours|floatformat:"-1" }}</td>
             <td class="text-end text-success">${{ totals.paid|floatformat:2 }}</td>
             <td class="text-end">${{ totals.owed|floatformat:2 }}</td>
             <td class="text-end">${{ totals.upcoming|floatformat:2 }}</td>
@@ -165,41 +268,165 @@
             <td class="text-end">${{ totals.biz_upcoming|floatformat:2 }}</td>
             {% endif %}
           </tr>
+          {% if averages.months %}
+          <tr class="fw-normal text-muted">
+            <td>Monthly average</td>
+            <td class="text-end">{{ averages.gigs|floatformat:"-1" }}</td>
+            <td class="text-end">{{ averages.hours|floatformat:"-1" }}</td>
+            <td class="text-end" colspan="2">${{ averages.earned|floatformat:2 }} <span style="font-size:.7rem;">paid + owed</span></td>
+            <td></td>
+            {% if is_finance %}<td class="border-start" colspan="3"></td>{% endif %}
+          </tr>
+          {% endif %}
         </tfoot>
       </table>
     </div>
   </div>
   <p class="text-muted mt-2" style="font-size:.75rem;">
+    Hours = gigs you played and have pay on, using Billed Hours or the start–end time.
     Paid = pay marked paid. Owed = gigs already played, not paid yet. Upcoming = gigs still ahead
     (including an estimate for gigs with no pay saved). Click a month to open it on the calendar.
   </p>
 </div>
 
+{{ chart_data|json_script:"mp-chart-data" }}
+{{ planner|json_script:"mp-planner" }}
 <script>
 (function () {
-  var chart = document.getElementById('mp-chart');
-  var tip   = document.getElementById('mp-tip');
-  if (!chart || !tip) return;
-  function show(col) {
-    var est = parseFloat(col.dataset.est) > 0 ? ' <span style="opacity:.7">(incl. $' + col.dataset.est + ' est.)</span>' : '';
-    tip.innerHTML = '<div class="fw-semibold mb-1">' + col.dataset.label + '</div>' +
-      '<div><span class="mp-swatch mp-paid"></span>Paid $' + col.dataset.paid + '</div>' +
-      '<div><span class="mp-swatch mp-come"></span>Still to come $' + col.dataset.come + est + '</div>';
-    var c = chart.getBoundingClientRect(), r = col.getBoundingClientRect();
-    var x = r.left - c.left + r.width / 2;
-    tip.style.display = 'block';
-    var half = tip.offsetWidth / 2;
-    x = Math.max(half, Math.min(c.width - half, x));
-    tip.style.left = x + 'px';
-    tip.style.top  = '-6px';
+  var data = JSON.parse(document.getElementById('mp-chart-data').textContent);
+  var P    = JSON.parse(document.getElementById('mp-planner').textContent);
+  var year = P.year, calUrl = "{% url 'portal_calendar' %}";
+  var curIdx = -1;{% for r in months %}{% if r.is_current %} curIdx = {{ forloop.counter0 }};{% endif %}{% endfor %}
+
+  function $(id) { return document.getElementById(id); }
+  function money(n, d) { return '$' + Number(n).toLocaleString('en-US', {minimumFractionDigits: d || 0, maximumFractionDigits: d || 0}); }
+  function hrs(n) { return (Math.round(n * 10) / 10).toLocaleString('en-US') + ' h'; }
+  function num(id, dflt) { var el = $(id); var v = el ? parseFloat(el.value) : NaN; return isNaN(v) ? dflt : v; }
+
+  // ── charts ────────────────────────────────────────────────────────
+  function drawChart(chartId, labelsId, segs, refs, tipFn) {
+    var chart = $(chartId), labels = $(labelsId);
+    var top = Math.max.apply(null, data.map(function (d) {
+      return segs.reduce(function (s, k) { return s + d[k.key]; }, 0);
+    }).concat(refs.map(function (r) { return r.value || 0; }), [1]));
+    top = niceTop(top);
+    var html = '<span class="mp-top">' + segs[0].fmt(top) + '</span>';
+    data.forEach(function (d, i) {
+      var parts = segs.slice().reverse().map(function (k) {
+        var pct = d[k.key] / top * 100;
+        return pct > 0 ? '<div class="mp-seg ' + k.cls + '" style="height:' + pct.toFixed(2) + '%"></div>' : '';
+      }).join('');
+      html += '<a class="mp-col" data-i="' + i + '" href="' + calUrl + '?year=' + year + '&month=' + (i + 1) + '"' +
+              ' aria-label="' + tipFn(d).replace(/<[^>]+>/g, ' ') + '"><div class="mp-bar">' + parts + '</div></a>';
+    });
+    refs.forEach(function (r) {
+      if (!r.value || r.value <= 0) return;
+      html += '<div class="mp-ref ' + (r.cls || '') + '" style="bottom:' + (r.value / top * 100).toFixed(2) + '%"><span>' + r.label + '</span></div>';
+    });
+    html += '<div class="mp-tip"></div>';
+    chart.innerHTML = html;
+    labels.innerHTML = data.map(function (d, i) {
+      return '<span class="mp-mlabel' + (i === curIdx ?' mp-current' : '') + '">' + d.m + '</span>';
+    }).join('');
+    var tip = chart.querySelector('.mp-tip');
+    chart.querySelectorAll('.mp-col').forEach(function (col) {
+      function show() {
+        tip.innerHTML = tipFn(data[+col.dataset.i]);
+        tip.style.display = 'block';
+        var c = chart.getBoundingClientRect(), r = col.getBoundingClientRect(), half = tip.offsetWidth / 2;
+        tip.style.left = Math.max(half, Math.min(c.width - half, r.left - c.left + r.width / 2)) + 'px';
+        tip.style.top = '-6px';
+      }
+      function hide() { tip.style.display = 'none'; }
+      col.addEventListener('mouseenter', show); col.addEventListener('focus', show);
+      col.addEventListener('mouseleave', hide); col.addEventListener('blur', hide);
+    });
   }
-  function hide() { tip.style.display = 'none'; }
-  chart.querySelectorAll('.mp-col').forEach(function (col) {
-    col.addEventListener('mouseenter', function () { show(col); });
-    col.addEventListener('focus',      function () { show(col); });
-    col.addEventListener('mouseleave', hide);
-    col.addEventListener('blur',       hide);
+  function niceTop(v) {
+    var mag = Math.pow(10, Math.floor(Math.log10(v))), n = v / mag;
+    var step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10;
+    return step * mag;
+  }
+  var MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+
+  // ── planner ───────────────────────────────────────────────────────
+  function shareFor(rate) {
+    if (!P.is_lead) return num('pl-myrate', P.my_rate);
+    var leads = Math.max(1, Math.round(num('pl-leads', P.leads)));
+    return Math.max(0, (rate - num('pl-cost', P.musician_cost)) / leads);
+  }
+  function update() {
+    var goal = num('pl-goal', P.goal);
+    var rate = P.is_lead ? num('pl-rate', P.rate) : 0;
+    var share = shareFor(rate);
+    var need = share > 0 ? goal / share : 0;
+    var perGig = P.hours_per_gig || 3;
+
+    document.querySelectorAll('.btn-rate').forEach(function (b) {
+      b.classList.toggle('active', +b.dataset.rate === rate);
+    });
+
+    if (share > 0) {
+      $('pl-hours').innerHTML = hrs(need) + ' <small>a month</small>';
+      $('pl-detail').innerHTML = 'At <strong>' + money(share, 2) + '</strong> per hour for you' +
+        (P.is_lead ? ' (' + money(rate) + ' charged − ' + money(num('pl-cost', P.musician_cost)) + ' to musicians, split ' + Math.max(1, Math.round(num('pl-leads', P.leads))) + ' way' + (Math.round(num('pl-leads', P.leads)) > 1 ? 's' : '') + ')' : '') +
+        ' — about <strong>' + (Math.round(need / perGig * 10) / 10) + ' gigs</strong> a month of ' + perGig + ' h.';
+      if (P.avg_hours > 0) {
+        var diff = need - P.avg_hours;
+        $('pl-compare').innerHTML = diff > 0
+          ? '<i class="bi bi-arrow-up-right text-danger me-1"></i>You averaged <strong>' + hrs(P.avg_hours) + '</strong> a month in ' + year +
+            ' — that’s <strong>' + hrs(diff) + ' more</strong> a month (+' + Math.round(diff / P.avg_hours * 100) + '%).'
+          : '<i class="bi bi-check-circle-fill text-success me-1"></i>You averaged <strong>' + hrs(P.avg_hours) + '</strong> a month in ' + year +
+            ' — already at or above this goal.';
+      } else {
+        $('pl-compare').innerHTML = '';
+      }
+    } else {
+      $('pl-hours').innerHTML = '—';
+      $('pl-detail').innerHTML = P.is_lead ? 'Musicians’ pay is at or above the hourly charge — nothing left for the leads.' : 'Enter your pay per hour.';
+      $('pl-compare').innerHTML = '';
+    }
+    $('pl-actual').innerHTML = P.pay_per_hour > 0
+      ? 'Check: your real ' + year + ' pay worked out to ' + money(P.pay_per_hour, 2) + ' per hour played — at that rate the goal takes ' + hrs(goal / P.pay_per_hour) + ' a month.'
+      : '';
+
+    var scen = $('pl-scen');
+    if (scen) {
+      var rates = P.rates.slice();
+      if (rates.indexOf(rate) === -1 && rate > 0) { rates.push(rate); rates.sort(function (a, b) { return a - b; }); }
+      scen.innerHTML = rates.map(function (r) {
+        var s = shareFor(r), h = s > 0 ? goal / s : 0;
+        return '<tr class="' + (r === rate ? 'mp-sel' : '') + '"><td>' + money(r) + '</td><td class="text-end">' + (s > 0 ? money(s, 2) : '—') +
+               '</td><td class="text-end">' + (s > 0 ? hrs(h) : '—') + '</td><td class="text-end">' + (s > 0 ? (Math.round(h / perGig * 10) / 10) : '—') + '</td></tr>';
+      }).join('');
+    }
+
+    drawChart('mp-pay-chart', 'mp-pay-labels',
+      [{key: 'paid', cls: 'mp-paid', fmt: function (v) { return money(v); }},
+       {key: 'come', cls: 'mp-come', fmt: function (v) { return money(v); }}],
+      [{value: goal, label: 'Goal ' + money(goal)}],
+      function (d) {
+        return '<div class="fw-semibold mb-1">' + MONTHS[data.indexOf(d)] + '</div>' +
+               '<div><span class="mp-swatch mp-paid"></span>Paid ' + money(d.paid, 2) + '</div>' +
+               '<div><span class="mp-swatch mp-come"></span>Still to come ' + money(d.come, 2) + '</div>';
+      });
+    drawChart('mp-hrs-chart', 'mp-hrs-labels',
+      [{key: 'hours', cls: 'mp-hrs', fmt: function (v) { return hrs(v); }}],
+      [{value: P.avg_hours, label: 'Avg ' + hrs(P.avg_hours), cls: 'mp-avg'},
+       {value: need, label: 'Needed ' + hrs(need)}],
+      function (d) {
+        return '<div class="fw-semibold mb-1">' + MONTHS[data.indexOf(d)] + '</div>' +
+               '<div><span class="mp-swatch mp-hrs"></span>' + hrs(d.hours) + ' played</div>';
+      });
+  }
+
+  document.querySelectorAll('.btn-rate').forEach(function (b) {
+    b.addEventListener('click', function () { $('pl-rate').value = b.dataset.rate; update(); });
   });
+  ['pl-goal', 'pl-rate', 'pl-cost', 'pl-leads', 'pl-myrate'].forEach(function (id) {
+    var el = $(id); if (el) el.addEventListener('input', update);
+  });
+  update();
 })();
 </script>
 {% endblock %}
